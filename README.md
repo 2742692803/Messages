@@ -31,6 +31,10 @@ Your privacy is a top priority. Fossify Messages operates without requiring an i
 
 Make the switch to Fossify Messages and experience messaging the way it should be – private, efficient, and user-friendly. Download now and join our community committed to safeguarding your messaging experience.
 
+## SMS WebToolkit 集成（本分支附加功能）
+
+本仓库额外集成了 **SMS WebToolkit**：以 root 权限运行常驻 HTTP 守护进程，提供本机 Web 短信页面与 API 服务（安全入口、多 API Token、root 静默发送）。在 **设置 → Web service & API** 中启停服务、查看日志与修改配置。详见 [WEB_TOOLKIT.md](WEB_TOOLKIT.md)。
+
 ➡️ Explore more Fossify apps: https://www.fossify.org<br>
 ➡️ Open-Source Code: https://www.github.com/FossifyOrg<br>
 ➡️ Join the community on Reddit: https://www.reddit.com/r/Fossify<br>

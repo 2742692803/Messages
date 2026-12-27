@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.READ_SYNC_SETTINGS" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- WebToolkit 守护进程本机 HTTP 服务状态探测 -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission
@@ -116,6 +118,13 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".activities.WebToolkitActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/web_toolkit_title"
+            android:parentActivityName=".activities.SettingsActivity" />
 
         <activity
             android:name="org.fossify.commons.activities.AboutActivity"

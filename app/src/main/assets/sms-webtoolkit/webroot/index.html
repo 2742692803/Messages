@@ -1,0 +1,1032 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>短信网页工具箱 · SMS WebToolkit</title>
+<style>
+  :root {
+    --bg: #f5f6fa; --card: #fff; --border: #e2e5ee;
+    --text: #24292f; --muted: #6b7280; --accent: #2563eb;
+    --accent-soft: #eff6ff; --warn: #b45309;
+    --danger: #b91c1c; --ok: #15803d;
+    --on-accent: #fff; --surface: #fafafc; --surface-2: #f8f9fc;
+    --row-hover: #fafbff; --row-border: #eef0f5;
+    --btn-sec: #e5e7eb; --code-bg: #eef2ff; --code-text: #3730a3;
+    --ok-bg: #d1fae5; --warn-bg: #fef3c7; --danger-bg: #fee2e2;
+    --accent-bg: #dbeafe; --accent-border: #bfdbfe;
+  }
+  /* 跟随系统深色模式 */
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111318; --card: #1b1e26; --border: #2d323e;
+      --text: #e5e7eb; --muted: #9ca3af; --accent: #60a5fa;
+      --accent-soft: #17243a; --warn: #fbbf24;
+      --danger: #f87171; --ok: #4ade80;
+      --on-accent: #0b1220; --surface: #222631; --surface-2: #1f232c;
+      --row-hover: #252a36; --row-border: #2a2f3b;
+      --btn-sec: #2a2f3b; --code-bg: #1e293b; --code-text: #93c5fd;
+      --ok-bg: #143423; --warn-bg: #3b2d10; --danger-bg: #3b1a1a;
+      --accent-bg: #1e3a5f; --accent-border: #2b4f7a;
+    }
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+         background: var(--bg); color: var(--text); }
+  /* 防御：某些内置浏览器会给出极窄的 layout viewport，
+     导致块级容器被压到一个字宽（中文逐字竖排）。
+     固定最小宽度后，页面横向滚动也不会塌掉。 */
+  html, body { width: 100%; }
+  body { min-width: 320px; }
+  #appView { min-width: 320px; }
+  .hidden { display: none !important; }
+
+  input[type=password], input[type=text], select {
+    padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+    font-size: 14px; background: var(--card); outline: none;
+  }
+  input:focus, select:focus { border-color: var(--accent); }
+  button { padding: 8px 16px; border: none; border-radius: 8px; font-size: 14px;
+           cursor: pointer; background: var(--accent); color: var(--on-accent); }
+  button.secondary { background: var(--btn-sec); color: var(--text); }
+  button.dangerBtn { background: var(--danger-bg); color: var(--danger); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .field { margin-bottom: 16px; }
+  .field label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .field input { width: 100%; }
+  .btnFull { width: 100%; padding: 11px; font-size: 15px; }
+  .msg { font-size: 13px; margin-top: 12px; min-height: 18px;
+         width: auto; max-width: 100%; min-width: 0; flex: 0 1 auto;
+         word-break: normal; overflow-wrap: break-word; }
+  .msg.err { color: var(--danger); }
+  .msg.ok { color: var(--ok); }
+
+  /* ---------- 居中卡片布局（登录 / 连接）---------- */
+  .centerWrap { min-height: 100vh; display: flex; align-items: center;
+                justify-content: center; padding: 24px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+          padding: 32px; width: 100%; max-width: 420px;
+          box-shadow: 0 10px 30px rgba(15,23,42,.06); }
+  .card h1 { font-size: 20px; margin-bottom: 6px; }
+  .card p.sub { color: var(--muted); font-size: 13px; margin-bottom: 22px; line-height: 1.6; }
+  .row2 { display: flex; gap: 12px; }
+  .row2 .col-host { flex: 3; }
+  .row2 .col-port { flex: 1; min-width: 90px; }
+
+  /* ---------- 主界面 ---------- */
+  header { background: var(--card); border-bottom: 1px solid var(--border);
+           padding: 14px 24px; display: flex; align-items: center;
+           gap: 12px; flex-wrap: wrap;
+           /* 隔离重绘，避免手机浏览器在状态文案变化时留下按钮残影 */
+           contain: layout paint; }
+  header h1 { font-size: 18px; margin-right: auto; }
+  .headActions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .headActions button { flex-shrink: 0; }
+  .devChip { display: inline-flex; align-items: center; gap: 8px;
+             background: var(--accent-soft); border: 1px solid var(--accent-border);
+             border-radius: 999px; padding: 5px 12px; font-size: 13px;
+             color: var(--accent); max-width: 240px; }
+  .devChip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* 固定宽度：查询中/查询成功的文案长度不同，不能让 header 发生重排 */
+  #status { font-size: 13px; color: var(--muted);
+            flex: 0 0 160px; min-width: 160px;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #status.ok { color: var(--ok); }
+  #status.err { color: var(--danger); }
+  .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 14px 24px; }
+  .controls input[type=text] { min-width: 200px; flex: 1; max-width: 300px; }
+  main { padding: 0 24px 40px; }
+  .summary { font-size: 13px; color: var(--muted); margin: 6px 0 12px; }
+  .tableWrap { background: var(--card); border: 1px solid var(--border);
+               border-radius: 12px; overflow: auto; max-height: 70vh; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  thead th { position: sticky; top: 0; background: var(--surface); text-align: left;
+             padding: 10px 14px; border-bottom: 1px solid var(--border);
+             color: var(--muted); font-weight: 600; white-space: nowrap; z-index: 1; }
+  tbody td { padding: 10px 14px; border-bottom: 1px solid var(--row-border); vertical-align: top; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: var(--row-hover); }
+  td.id { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  td.addr { min-width: 130px; max-width: 180px; word-break: break-all; font-weight: 500; }
+  .addrNum { display: block; }
+  .addrBadges { display: block; white-space: nowrap; margin-top: 3px; }
+  .addrBadges .badge { margin-left: 0; margin-right: 4px; }
+  td.body { min-width: 320px; max-width: 640px; word-break: break-all; line-height: 1.5; }
+  td.time { white-space: nowrap; color: var(--muted); font-size: 13px; }
+  .tDate, .tTime { display: inline; }
+  .badge { display: inline-block; font-size: 11px; border-radius: 4px; padding: 1px 6px;
+           margin-left: 6px; vertical-align: middle;
+           white-space: nowrap; word-break: keep-all; }
+  .badge.unread { background: var(--warn-bg); color: var(--warn); }
+  .badge.count { background: var(--btn-sec); color: var(--muted); }
+  .badge.unreadCount { background: var(--danger-bg); color: var(--danger); font-weight: 600; }
+  td.addr .badge { background: var(--accent-soft); color: var(--accent); }
+  .empty { padding: 48px; text-align: center; color: var(--muted); }
+
+  /* ---------- 发送短信区 ---------- */
+  .sendBox { background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+             padding: 16px; margin: 0 0 14px; }
+  .sendBox h2 { font-size: 14px; margin-bottom: 12px; display: flex;
+                align-items: center; gap: 8px; }
+  .sendBox h2 .rootTag { font-size: 10px; padding: 2px 7px; border-radius: 4px;
+                         background: var(--warn-bg); color: var(--warn); font-weight: 500; }
+  .sendRow { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+  .sendRow .f-number { flex: 1; min-width: 160px; }
+  .sendRow .f-text { flex: 2; min-width: 200px; }
+  .sendRow .f-btn { flex-shrink: 0; }
+  .sendRow label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+  .sendRow input, .sendRow textarea { width: 100%; padding: 9px 11px;
+    border: 1px solid var(--border); border-radius: 8px; font-size: 14px;
+    font-family: inherit; outline: none; }
+  .sendRow input:focus, .sendRow textarea:focus { border-color: var(--accent); }
+  .sendRow textarea { resize: vertical; min-height: 40px; max-height: 120px; }
+  .sendMsg { font-size: 12px; margin-top: 8px; min-height: 16px;
+             width: auto; max-width: 100%; min-width: 0; flex: 0 1 auto;
+             word-break: normal; overflow-wrap: break-word; }
+  .sendMsg.err { color: var(--danger); }
+  .sendMsg.ok { color: var(--ok); }
+  .sendWarn { font-size: 11px; color: var(--muted); margin-top: 8px; }
+
+  #error { display: none; background: var(--danger-bg); color: var(--danger); border: 1px solid var(--danger);
+           border-radius: 8px; padding: 10px 14px; margin: 0 0 12px; font-size: 13px;
+           line-height: 1.5; white-space: pre-wrap; word-break: break-word;
+           overflow-wrap: break-word; height: auto; max-height: none; overflow: visible;
+           /* 保险：强制回到常规文档流并占满父宽，杜绝被压成一字宽的竖排窄条 */
+           position: static; float: none; width: auto; max-width: 100%; min-width: 0; }
+  .foot { text-align: center; color: var(--muted); font-size: 12px; padding: 20px; }
+
+  /* 安全入口弹窗 */
+  .entryStatus { background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+                 padding: 12px 14px; font-size: 13px; line-height: 1.7; margin-bottom: 16px; }
+  .entryStatus code { background: var(--code-bg); color: var(--code-text); padding: 2px 6px;
+                      border-radius: 4px; word-break: break-all; }
+  .entryActions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+  .entryActions button { flex: 1; min-width: 100px; }
+  .entryCustom { display: flex; gap: 8px; align-items: center; }
+  .entryCustom input { flex: 1; }
+  .tokenItem { border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+               margin-bottom: 10px; }
+  .tokenItem > code { display: block; font-size: 12px; word-break: break-all; color: var(--text); }
+  .tokenCmd { margin-top: 6px; background: var(--code-bg); color: var(--code-text); padding: 6px 8px;
+              border-radius: 6px; font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace;
+              word-break: break-all; white-space: pre-wrap; }
+  .tokenBtns { display: flex; gap: 8px; margin-top: 8px; }
+  .tokenBtns button { flex: 1; padding: 6px 10px; font-size: 12px; }
+
+  /* ---------- 弹窗 ---------- */
+  .modalMask { position: fixed; inset: 0; background: rgba(15,23,42,.45);
+               display: flex; align-items: center; justify-content: center;
+               padding: 20px; z-index: 50; }
+  .modal { background: var(--card); border-radius: 14px; padding: 26px;
+           width: 100%; max-width: 400px; box-shadow: 0 20px 50px rgba(15,23,42,.2); }
+  .modal h2 { font-size: 17px; margin-bottom: 18px; }
+  .modalActions { display: flex; gap: 10px; margin-top: 20px; }
+  .modalActions button { flex: 1; }
+
+  /* ---------- 短信详情弹窗 ---------- */
+  .detailMask { z-index: 60; }
+  .detailModal { max-width: 560px; max-height: 88vh; display: flex; flex-direction: column; }
+  .detailHead { display: flex; align-items: flex-start; gap: 10px;
+                padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+  .detailHead .dTitle { flex: 1; min-width: 0; }
+  .detailHead .dTitle h2 { margin: 0 0 6px; font-size: 17px; }
+  .detailHead .dSub { font-size: 12px; color: var(--muted); display: flex;
+                      gap: 10px; flex-wrap: wrap; }
+  .detailClose { background: none; border: none; font-size: 22px; color: var(--muted);
+                 cursor: pointer; padding: 0 4px; line-height: 1; }
+  .detailClose:hover { color: var(--text); }
+
+  .detailBody { padding: 16px 0; overflow-y: auto; flex: 1; min-height: 120px;
+                background: var(--surface-2); margin: 0 -26px; padding-left: 20px; padding-right: 20px; }
+  .convList { display: flex; flex-direction: column; gap: 12px; }
+  .convRow { display: flex; }
+  .convRow.in  { justify-content: flex-start; }
+  .convRow.out { justify-content: flex-end; }
+  .bubble { max-width: 82%; padding: 10px 13px; border-radius: 14px; font-size: 14px;
+            line-height: 1.55; white-space: pre-wrap; word-break: break-word;
+            cursor: pointer; box-shadow: 0 1px 2px rgba(15,23,42,.05); }
+  .convRow.in .bubble  { background: var(--card); border: 1px solid var(--border);
+                         border-bottom-left-radius: 4px; }
+  .convRow.out .bubble { background: var(--accent-bg); border: 1px solid var(--accent-border); color: var(--text);
+                         border-bottom-right-radius: 4px; }
+  .bubble:hover { filter: brightness(.98); }
+  .bubbleMeta { display: none; margin-top: 8px; padding-top: 8px;
+                border-top: 1px dashed rgba(15,23,42,.12); font-size: 11px;
+                color: var(--muted); font-family: ui-monospace, Menlo, Consolas, monospace;
+                line-height: 1.6; }
+  .bubble.open .bubbleMeta { display: block; }
+  .convTime { text-align: center; font-size: 11px; color: var(--muted); padding: 4px 0; }
+  .convEmpty { text-align: center; color: var(--muted); font-size: 13px; padding: 40px 0; }
+  .convLoading { text-align: center; color: var(--muted); font-size: 13px; padding: 40px 0; }
+
+  .detailMeta { display: none; }
+  .detailFullText { display: none; }
+
+  .replyBox { border-top: 1px solid var(--border); padding-top: 16px; }
+  .replyBox h3 { font-size: 14px; margin-bottom: 10px; }
+  .replyTo { font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+  .replyBox textarea { width: 100%; box-sizing: border-box; padding: 10px 12px;
+    border: 1px solid var(--border); border-radius: 8px; font-size: 14px;
+    font-family: inherit; resize: vertical; min-height: 72px; outline: none; }
+  .replyBox textarea:focus { border-color: var(--accent); }
+  .replyActions { display: flex; gap: 10px; margin-top: 10px; align-items: center; }
+  .replyActions .replyMsg { flex: 1; font-size: 12px; }
+  .replyActions .replyMsg.err { color: var(--danger); }
+  .replyActions .replyMsg.ok { color: var(--ok); }
+
+  tbody tr { cursor: pointer; }
+  tbody tr:hover td.body { color: var(--accent); }
+
+  @media (max-width: 640px) {
+    header, .controls { padding-left: 12px; padding-right: 12px; }
+    /* 窄屏：标题与状态同一行，按钮组独占下一行靠右；各部分宽度恒定，查询中不重排 */
+    header h1 { font-size: 16px; }
+    #status { flex: 0 0 128px; min-width: 128px; font-size: 12px; text-align: right; }
+    .headActions { flex: 1 0 100%; justify-content: flex-end; }
+    main { padding: 0 8px 30px; }
+    .card { padding: 24px; }
+
+    /* 表头与内容的 ID 列一起隐藏，避免表头 4 列 / 内容 3 列错位 */
+    .col-id { display: none; }
+
+    /* 窄屏取消最小宽度，避免表格被撑宽导致列错位 */
+    td.addr { min-width: 0; max-width: 110px; }
+    td.body { min-width: 0; max-width: none; }
+    thead th, tbody td { padding: 8px 8px; }
+    table { font-size: 13px; }
+    /* 时间列窄屏拆成两行：日期一行、时分一行，不再撑宽表格 */
+    td.time { font-size: 11px; max-width: 76px; white-space: normal; }
+    .tDate, .tTime { display: block; }
+    .tTime { opacity: .75; }
+
+    /* 发送区在窄屏改为纵向堆叠 */
+    .sendRow .f-number, .sendRow .f-text, .sendRow .f-btn { flex: 1 1 100%; }
+    .sendRow textarea { min-height: 60px; }
+
+    /* 详情弹窗窄屏适配 */
+    .detailModal { max-height: 92vh; }
+    .detailBody { margin: 0 -20px; padding-left: 14px; padding-right: 14px; }
+    .bubble { max-width: 88%; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ==================== 登录 ==================== -->
+<div id="loginView" class="centerWrap">
+  <div class="card">
+    <h1>📱 短信网页工具箱</h1>
+    <p class="sub">请输入访问密码</p>
+    <form id="loginForm" autocomplete="off">
+      <div class="field">
+        <label for="loginPassword">密码</label>
+        <input id="loginPassword" type="password" placeholder="请输入密码"
+               autocomplete="current-password" autofocus>
+      </div>
+      <button id="loginBtn" class="btnFull" type="submit">登录</button>
+      <div id="loginMsg" class="msg"></div>
+    </form>
+  </div>
+</div>
+
+<!-- ==================== 主页面（短信） ==================== -->
+<div id="appView" class="hidden">
+  <header>
+    <h1>📱 短信网页工具箱</h1>
+    <span id="status">就绪</span>
+    <div class="headActions">
+      <button id="entryBtn" class="secondary">🔒 安全入口</button>
+      <button id="tokenBtn" class="secondary">API Token</button>
+      <button id="changePwBtn" class="secondary">🔑 密码</button>
+      <button id="logoutBtn" class="dangerBtn">退出</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- 短信查询与发送 -->
+    <div class="controls">
+      <input id="keyword" type="text" placeholder="搜索关键词，如：验证码 / 10086">
+      <select id="filter">
+        <option value="all">全部短信</option>
+        <option value="inbox">仅收件箱</option>
+        <option value="unread">仅未读</option>
+      </select>
+      <select id="limit">
+        <option value="50">50 条</option>
+        <option value="100" selected>100 条</option>
+        <option value="300">300 条</option>
+        <option value="1000">1000 条</option>
+      </select>
+      <button id="searchBtn">🔍 查询</button>
+    </div>
+
+    <div id="error"></div>
+
+    <div class="sendBox">
+      <h2>📤 发送短信 <span class="rootTag">root 静默</span></h2>
+      <form id="sendForm" autocomplete="off">
+        <div class="sendRow">
+          <div class="f-number">
+            <label for="sendNumber">收件人</label>
+            <input id="sendNumber" type="text" placeholder="10086 或 +8613800000000">
+          </div>
+          <div class="f-text">
+            <label for="sendText">短信内容</label>
+            <textarea id="sendText" rows="1" placeholder="输入短信内容"></textarea>
+          </div>
+          <div class="f-btn">
+            <button type="submit" id="sendBtn">发送</button>
+          </div>
+        </div>
+        <div id="sendMsg" class="sendMsg"></div>
+        <div class="sendWarn">⚠️ 将真实发出短信，可能产生资费。需本机已 root（su 可用）且插有 SIM 卡。</div>
+      </form>
+    </div>
+
+    <div class="summary" id="summary"></div>
+    <div class="tableWrap">
+      <table>
+        <thead>
+          <tr><th class="col-id">ID</th><th>发件人</th><th>短信内容</th><th>时间</th></tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+  </main>
+  <div class="foot">数据来源：content://sms（本机）</div>
+</div>
+
+<!-- ==================== 改密码弹窗 ==================== -->
+<div id="pwModal" class="modalMask hidden">
+  <div class="modal">
+    <h2>修改密码</h2>
+    <form id="pwForm" autocomplete="off">
+      <div class="field">
+        <label for="oldPw">当前密码</label>
+        <input id="oldPw" type="password" autocomplete="current-password">
+      </div>
+      <div class="field">
+        <label for="newPw">新密码（至少 6 位）</label>
+        <input id="newPw" type="password" autocomplete="new-password">
+      </div>
+      <div class="field">
+        <label for="newPw2">确认新密码</label>
+        <input id="newPw2" type="password" autocomplete="new-password">
+      </div>
+      <div id="pwMsg" class="msg"></div>
+      <div class="modalActions">
+        <button type="button" id="pwCancel" class="secondary">取消</button>
+        <button type="submit" id="pwSubmit">确认修改</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ==================== 安全入口管理弹窗 ==================== -->
+<div id="entryModal" class="modalMask hidden">
+  <div class="modal">
+    <h2>🔒 安全入口</h2>
+    <div class="entryStatus" id="entryStatus">加载中…</div>
+    <div class="entryActions">
+      <button type="button" id="entryRandomBtn" class="secondary">随机</button>
+      <button type="button" id="entryDisableBtn" class="secondary">关闭</button>
+    </div>
+    <div class="entryCustom">
+      <input id="entryCustomVal" type="text" placeholder="自定义入口（3-64位字母数字）">
+      <button type="button" id="entrySetBtn">设置</button>
+    </div>
+    <div id="entryMsg" class="msg"></div>
+  </div>
+</div>
+
+<!-- ==================== API Token 弹窗 ==================== -->
+<div id="tokenModal" class="modalMask hidden">
+  <div class="modal" style="max-width:560px;max-height:85vh;overflow-y:auto;">
+    <h2>🔑 API Token</h2>
+    <div class="entryStatus" id="tokenStatus">加载中…</div>
+    <div id="tokenList"></div>
+    <div class="entryActions" style="margin-top:12px;">
+      <button type="button" id="tokenCreateBtn" class="secondary">随机生成</button>
+      <button type="button" id="tokenClearBtn" class="secondary">清空全部</button>
+    </div>
+    <div id="tokenMsg" class="msg"></div>
+  </div>
+</div>
+
+<!-- ==================== 短信详情弹窗 ==================== -->
+<div id="detailModal" class="modalMask detailMask hidden">
+  <div class="modal detailModal">
+    <div class="detailHead">
+      <div class="dTitle">
+        <h2 id="dAddr">—</h2>
+        <div class="dSub">
+          <span id="dCount">—</span>
+        </div>
+      </div>
+      <button type="button" id="detailClose" class="detailClose" title="关闭">×</button>
+    </div>
+
+    <div class="detailBody" id="convBody">
+      <div class="convLoading" id="convLoading">加载会话历史…</div>
+      <div class="convList" id="convList"></div>
+    </div>
+
+    <div class="replyBox">
+      <h3>↩️ 回复</h3>
+      <div class="replyTo">收件人：<span id="replyTo">—</span></div>
+      <textarea id="replyText" placeholder="输入回复内容…"></textarea>
+      <div class="replyActions">
+        <span id="replyMsg" class="replyMsg"></span>
+        <button type="button" id="replyBtn">发送回复</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// 安全入口前缀由后端注入；未启用时为空串，行为不变
+const SAFE_ENTRY = window.__SAFE_ENTRY__ || '';          // 未登录时 API 需带的安全入口前缀
+const SAFE_ENTRY_PATH = window.__SAFE_ENTRY_PATH__ || ''; // 已授权页面获知的安全入口，用于会话过期/退出后跳转
+const $ = (id) => document.getElementById(id);
+
+/* ==================== 通用 ==================== */
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({
+    '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+  }[c]));
+}
+
+async function api(path, opts) {
+  const full = path.startsWith('/api/') ? SAFE_ENTRY + path : path;
+  const r = await fetch(full, Object.assign({ credentials: 'same-origin' }, opts || {}));
+  let data = null;
+  try { data = await r.json(); } catch (_) { data = { ok:false, error:'响应解析失败' }; }
+  if (r.status === 401 && path !== '/api/login') {
+    showLogin();
+    throw new Error(data.error || '未登录');
+  }
+  return { status: r.status, data };
+}
+
+function setMsg(el, text, cls) {
+  el.textContent = text || '';
+  el.className = 'msg' + (cls ? ' ' + cls : '');
+}
+
+/* ==================== 视图切换 ==================== */
+function showLogin() {
+  $('appView').classList.add('hidden');
+  $('loginView').classList.remove('hidden');
+  $('loginPassword').value = '';
+  // 安全入口仅未登录时需要：在根域名显示登录页时，跳到安全入口登录
+  if (SAFE_ENTRY_PATH && !SAFE_ENTRY) {
+    location.replace(location.origin + SAFE_ENTRY_PATH + '/');
+    return;
+  }
+  setTimeout(() => $('loginPassword').focus(), 50);
+}
+
+// 登录后直接进入短信页面（单设备）
+async function showMain() {
+  $('loginView').classList.add('hidden');
+  $('appView').classList.remove('hidden');
+  await load();
+}
+
+/* ==================== 登录 ==================== */
+$('loginForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const pw = $('loginPassword').value;
+  const msg = $('loginMsg'), btn = $('loginBtn');
+  if (!pw) return setMsg(msg, '请输入密码', 'err');
+
+  btn.disabled = true;
+  setMsg(msg, '登录中…');
+  try {
+    const { data } = await api('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: pw })
+    });
+    if (!data.ok) return setMsg(msg, data.error || '登录失败', 'err');
+    setMsg(msg, '');
+    // 通过安全入口登录成功：跳回原域名根路径，之后正常使用无需入口前缀
+    if (SAFE_ENTRY) {
+      location.replace('/');
+      return;
+    }
+    await showMain();
+  } catch (err) {
+    setMsg(msg, err.message || '网络错误', 'err');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+/* ==================== 主界面 ==================== */
+$('logoutBtn').addEventListener('click', async () => {
+  try { await api('/api/logout', { method: 'POST' }); } catch (_) {}
+  showLogin();
+});
+
+/* ---------- 改密码 ---------- */
+function openPwModal() {
+  $('oldPw').value = ''; $('newPw').value = ''; $('newPw2').value = '';
+  setMsg($('pwMsg'), '');
+  $('pwModal').classList.remove('hidden');
+  setTimeout(() => $('oldPw').focus(), 50);
+}
+function closePwModal() { $('pwModal').classList.add('hidden'); }
+$('changePwBtn').addEventListener('click', openPwModal);
+$('pwCancel').addEventListener('click', closePwModal);
+$('pwModal').addEventListener('click', e => {
+  if (e.target === $('pwModal')) closePwModal();
+});
+
+$('pwForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const oldPassword = $('oldPw').value;
+  const newPassword = $('newPw').value;
+  const confirm = $('newPw2').value;
+  const msg = $('pwMsg'), btn = $('pwSubmit');
+  const fail = t => setMsg(msg, t, 'err');
+
+  if (!oldPassword) return fail('请输入当前密码');
+  if (newPassword.length < 6) return fail('新密码至少 6 位');
+  if (newPassword !== confirm) return fail('两次输入不一致');
+  if (newPassword === oldPassword) return fail('不能与当前密码相同');
+
+  btn.disabled = true;
+  setMsg(msg, '提交中…');
+  try {
+    const { data } = await api('/api/password', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ oldPassword, newPassword })
+    });
+    if (!data.ok) return fail(data.error || '修改失败');
+    setMsg(msg, '密码已修改', 'ok');
+    setTimeout(closePwModal, 1000);
+  } catch (err) {
+    fail(err.message || '网络错误');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+/* ---------- 发送短信 ---------- */
+function setSendMsg(text, cls) {
+  const el = $('sendMsg');
+  el.textContent = text || '';
+  el.className = 'sendMsg' + (cls ? ' ' + cls : '');
+}
+
+$('sendForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const number = $('sendNumber').value.trim();
+  const text = $('sendText').value;
+  const btn = $('sendBtn');
+
+  if (!number) return setSendMsg('请填写收件人', 'err');
+  if (!text) return setSendMsg('请填写短信内容', 'err');
+  if (!confirm(`确认向 ${number} 发送短信？\n\n内容：${text.slice(0, 60)}${text.length > 60 ? '…' : ''}`)) {
+    return;
+  }
+
+  btn.disabled = true;
+  setSendMsg('正在发送…');
+  try {
+    const { data } = await api('/api/sms/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ number, text })
+    });
+    if (!data.ok) return setSendMsg(data.error || '发送失败', 'err');
+    setSendMsg(`✅ 已发送 → ${number}`, 'ok');
+    $('sendText').value = '';
+    // 发送后刷新列表，让已发短信出现在顶部（若有）
+    setTimeout(() => load(), 500);
+  } catch (err) {
+    setSendMsg(err.message || '网络错误', 'err');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+/* ---------- 短信列表 ---------- */
+const tbody = $('tbody');
+function setStatus(t, cls) { $('status').textContent = t; $('status').className = cls || ''; }
+function showError(m) {
+  const el = $('error');
+  if (!m) { el.style.cssText = ''; return; }
+  el.textContent = m;
+  // 强制复位盒模型与排版，避免任何外部/继承规则把错误框压成 0 高度或一字宽竖排
+  const s = el.style;
+  s.setProperty('display', 'block', 'important');
+  s.setProperty('position', 'static', 'important');
+  s.setProperty('float', 'none', 'important');
+  s.setProperty('width', 'auto', 'important');
+  s.setProperty('max-width', '100%', 'important');
+  s.setProperty('min-width', '0', 'important');
+  s.setProperty('height', 'auto', 'important');
+  s.setProperty('max-height', 'none', 'important');
+  s.setProperty('min-height', '0', 'important');
+  s.setProperty('overflow', 'visible', 'important');
+  s.setProperty('line-height', '1.5', 'important');
+  s.setProperty('white-space', 'pre-wrap', 'important');
+  s.setProperty('word-break', 'break-word', 'important');
+  s.setProperty('overflow-wrap', 'break-word', 'important');
+}
+
+let currentItems = [];   // 当前列表数据，供点击详情时按 id 查找
+
+/** 时间单元格：拆成「日期 / 时分」两段，窄屏由 CSS 换行 */
+function formatTimeCell(dateStr) {
+  const s = String(dateStr || '');
+  const parts = s.split(' ');
+  if (parts.length === 2) {
+    // 去掉秒，缩短显示
+    const hm = parts[1].slice(0, 5);
+    return `<span class="tDate">${escapeHtml(parts[0])}</span>` +
+           `<span class="tTime">${escapeHtml(hm)}</span>`;
+  }
+  return `<span class="tDate">${escapeHtml(s)}</span>`;
+}
+
+function render(items) {
+  currentItems = items;
+  tbody.innerHTML = '';
+  if (!items.length) {
+    // 窄屏时 ID 列被隐藏，空状态实际占 3 列
+    const cols = window.matchMedia('(max-width: 640px)').matches ? 3 : 4;
+    tbody.innerHTML = `<tr><td colspan="${cols}"><div class="empty">📭 没有匹配的短信</div></td></tr>`;
+    return;
+  }
+  const frag = document.createDocumentFragment();
+  items.forEach(it => {
+    // 会话徽章：消息总数、未读数
+    const cnt = it.count > 1 ? `<span class="badge count">${it.count} 条</span>` : '';
+    const unread = it.unread > 0
+      ? `<span class="badge unreadCount">${it.unread} 未读</span>`
+      : '';
+    const tb = it.type === '1' ? '<span class="badge">收件</span>'
+             : it.type === '2' ? '<span class="badge">已发</span>' : '';
+    const tr = document.createElement('tr');
+    tr.className = 'smsRow';
+    tr.setAttribute('data-id', it.id);
+    tr.innerHTML = `
+      <td class="id col-id">${escapeHtml(it.id)}</td>
+      <td class="addr"><span class="addrNum">${escapeHtml(it.address)}</span><span class="addrBadges">${tb}${cnt}</span></td>
+      <td class="body">${escapeHtml(it.body)}${unread}</td>
+      <td class="time">${formatTimeCell(it.date)}</td>`;
+    frag.appendChild(tr);
+  });
+  tbody.appendChild(frag);
+}
+
+/* ---------- 短信详情与回复 ---------- */
+let detailItem = null;
+let convSeq = 0;   // 防止快速切换时旧请求覆盖新会话
+
+async function openDetail(id) {
+  const it = currentItems.find(x => String(x.id) === String(id));
+  if (!it) return;
+  detailItem = it;
+
+  const address = it.address || '';
+  $('dAddr').textContent = address || '(未知号码)';
+  $('dCount').textContent = '加载中…';
+  $('replyTo').textContent = address || '';
+  $('replyText').value = '';
+  setReplyMsg('');
+
+  $('convList').innerHTML = '';
+  $('convLoading').style.display = 'block';
+  $('detailModal').classList.remove('hidden');
+
+  const seq = ++convSeq;
+  try {
+    const q = new URLSearchParams({ address });
+    const { data } = await api('/api/conversation?' + q.toString());
+    if (seq !== convSeq) return;   // 已切换到别的会话，丢弃旧结果
+    if (!data.ok) throw new Error(data.error || '加载失败');
+    renderConversation(data.items);
+    $('dCount').textContent = `${data.count} 条消息`;
+    // 滚动到底部（最新消息）
+    const body = $('convBody');
+    setTimeout(() => { body.scrollTop = body.scrollHeight; }, 50);
+  } catch (e) {
+    if (seq !== convSeq) return;
+    $('convList').innerHTML = `<div class="convEmpty">${escapeHtml(e.message)}</div>`;
+    $('dCount').textContent = '加载失败';
+  } finally {
+    if (seq === convSeq) $('convLoading').style.display = 'none';
+  }
+
+  setTimeout(() => $('replyText').focus(), 60);
+}
+
+function renderConversation(items) {
+  const box = $('convList');
+  box.innerHTML = '';
+  if (!items.length) {
+    box.innerHTML = '<div class="convEmpty">暂无会话记录</div>';
+    return;
+  }
+
+  let lastDay = '';
+  items.forEach(it => {
+    // 日期分隔（同一天只显示一次）
+    const day = (it.date || '').slice(0, 10);
+    if (day && day !== lastDay) {
+      const d = document.createElement('div');
+      d.className = 'convTime';
+      d.textContent = day;
+      box.appendChild(d);
+      lastDay = day;
+    }
+
+    const out = it.type === '2';   // 2 = 已发（我的）
+    const row = document.createElement('div');
+    row.className = 'convRow ' + (out ? 'out' : 'in');
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble';
+
+    // 正文用 textContent 防 XSS；元数据单独一个 div
+    const text = document.createElement('div');
+    text.className = 'bubbleText';
+    text.textContent = it.body || '';
+    bubble.appendChild(text);
+
+    const meta = document.createElement('div');
+    meta.className = 'bubbleMeta';
+    meta.textContent =
+      `ID ${it.id} · ${it.date || ''}\n` +
+      `时间戳 ${it.dateMs || '-'} · ${out ? '已发' : '收件'} · ${it.read === 0 ? '未读' : '已读'}`;
+    bubble.appendChild(meta);
+
+    // 点击气泡展开/收起元数据
+    bubble.addEventListener('click', () => bubble.classList.toggle('open'));
+
+    row.appendChild(bubble);
+    box.appendChild(row);
+  });
+}
+
+function closeDetail() {
+  $('detailModal').classList.add('hidden');
+  detailItem = null;
+  convSeq++;   // 使进行中的会话请求失效
+}
+
+function setReplyMsg(text, cls) {
+  const el = $('replyMsg');
+  el.textContent = text || '';
+  el.className = 'replyMsg' + (cls ? ' ' + cls : '');
+}
+
+// 点击列表行打开详情
+tbody.addEventListener('click', (e) => {
+  const tr = e.target.closest('tr.smsRow');
+  if (tr) openDetail(tr.getAttribute('data-id'));
+});
+
+$('detailClose').addEventListener('click', closeDetail);
+$('detailModal').addEventListener('click', (e) => {
+  if (e.target === $('detailModal')) closeDetail();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('detailModal').classList.contains('hidden')) closeDetail();
+});
+
+$('replyBtn').addEventListener('click', async () => {
+  if (!detailItem) return;
+  const number = (detailItem.address || '').trim();
+  const text = $('replyText').value;
+  if (!number) return setReplyMsg('该短信没有可回复的地址', 'err');
+  if (!text) return setReplyMsg('请输入回复内容', 'err');
+  if (!confirm(`确认回复 ${number}？\n\n内容：${text.slice(0, 60)}${text.length > 60 ? '…' : ''}`)) return;
+
+  $('replyBtn').disabled = true;
+  setReplyMsg('发送中…');
+  try {
+    const { data } = await api('/api/sms/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ number, text })
+    });
+    if (!data.ok) return setReplyMsg(data.error || '发送失败', 'err');
+    setReplyMsg('✅ 已发送', 'ok');
+    $('replyText').value = '';
+    setTimeout(() => { closeDetail(); load(); }, 800);
+  } catch (err) {
+    setReplyMsg(err.message || '网络错误', 'err');
+  } finally {
+    $('replyBtn').disabled = false;
+  }
+});
+
+async function load() {
+  const keyword = $('keyword').value.trim();
+  const filter = $('filter').value;
+  const limit = $('limit').value;
+  $('searchBtn').disabled = true;
+  showError(null);
+  setStatus('查询中…');
+
+  const q = new URLSearchParams({ limit, filter });
+  if (keyword) q.set('keyword', keyword);
+  try {
+    const { data } = await api('/api/sms?' + q.toString());
+    if (!data.ok) throw new Error(data.error || '查询失败');
+    render(data.items);
+    $('summary').textContent =
+      `共 ${data.count} 个会话${keyword ? `（关键词：${keyword}）` : ''}` +
+      `${filter !== 'all' ? `（筛选：${filter}）` : ''}`;
+    setStatus(`✅ 查询成功 · ${data.count} 条`, 'ok');
+  } catch (e) {
+    showError('查询失败：' + e.message +
+      '\n\n可能原因：1) 本机守护进程未运行  2) 服务端口不可达');
+    setStatus('❌ 查询失败', 'err');
+    $('summary').textContent = '';
+  } finally {
+    $('searchBtn').disabled = false;
+  }
+}
+
+$('searchBtn').addEventListener('click', load);
+$('keyword').addEventListener('keydown', e => { if (e.key === 'Enter') load(); });
+$('filter').addEventListener('change', load);
+$('limit').addEventListener('change', load);
+
+/* ==================== 安全入口管理 ==================== */
+function openEntryModal() {
+  $('entryMsg').textContent = '';
+  $('entryModal').classList.remove('hidden');
+  refreshEntryStatus();
+}
+
+function closeEntryModal() { $('entryModal').classList.add('hidden'); }
+$('entryBtn').addEventListener('click', openEntryModal);
+// 点击弹窗外的空白处关闭窗口
+$('entryModal').addEventListener('click', e => {
+  if (e.target === $('entryModal')) closeEntryModal();
+});
+
+async function refreshEntryStatus() {
+  try {
+    const { data } = await api('/api/entry/status');
+    if (!data.ok) throw new Error(data.error || '获取失败');
+    if (data.enabled) {
+      const full = location.origin + data.entry + '/';
+      $('entryStatus').innerHTML =
+        '状态：<b style="color:var(--ok)">已启用</b><br>' +
+        '安全入口：<code>' + escapeHtml(data.entry) + '</code><br>' +
+        '完整地址：<code>' + escapeHtml(full) + '</code><br>' +
+        '<span style="color:var(--muted)">未登录时不带此路径访问一律 404；登录成功后自动回到根域名，之后无需入口前缀。</span>';
+    } else {
+      $('entryStatus').innerHTML =
+        '状态：<b>未启用（默认）</b><br>' +
+        '<span style="color:var(--muted)">当前任何路径均可访问。开启后将生成随机入口，可有效防止公网扫描。</span>';
+    }
+  } catch (e) {
+    $('entryStatus').textContent = '获取状态失败：' + e.message;
+  }
+}
+
+async function changeEntry(action, value) {
+  const msg = $('entryMsg');
+  setMsg(msg, '处理中…');
+  try {
+    const { data } = await api('/api/entry', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, value })
+    });
+    if (!data.ok) return setMsg(msg, data.error || '操作失败', 'err');
+    if (!data.changed) {
+      setMsg(msg, '入口未变化', 'ok');
+      await refreshEntryStatus();
+      return;
+    }
+    // 入口变化后跳回根域名；已登录会话继续有效，无需重新登录
+    const target = location.origin + '/';
+    setMsg(msg, '已更新，正在跳转…', 'ok');
+    setTimeout(() => { location.href = target; }, 600);
+  } catch (e) {
+    setMsg(msg, e.message || '网络错误', 'err');
+  }
+}
+
+$('entryRandomBtn').addEventListener('click', () => changeEntry('rotate'));
+$('entryDisableBtn').addEventListener('click', () => changeEntry('disable'));
+$('entrySetBtn').addEventListener('click', () => {
+  const val = $('entryCustomVal').value.trim();
+  if (!val) return setMsg($('entryMsg'), '请输入自定义入口', 'err');
+  changeEntry('set', val);
+});
+
+
+/* ==================== API Token 管理 ==================== */
+function openTokenModal() {
+  $('tokenMsg').textContent = '';
+  $('tokenModal').classList.remove('hidden');
+  refreshTokenStatus();
+}
+function closeTokenModal() { $('tokenModal').classList.add('hidden'); }
+$('tokenBtn').addEventListener('click', openTokenModal);
+$('tokenModal').addEventListener('click', e => {
+  if (e.target === $('tokenModal')) closeTokenModal();
+});
+
+function copyText(text) {
+  const ok = () => setMsg($('tokenMsg'), '✅ 命令已复制', 'ok');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(ok).catch(() => fallbackCopy(text, ok));
+  } else fallbackCopy(text, ok);
+}
+function fallbackCopy(text, ok) {
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); ok(); }
+  catch (_) { setMsg($('tokenMsg'), '请手动复制命令', 'err'); }
+  ta.remove();
+}
+
+async function refreshTokenStatus() {
+  try {
+    const { data } = await api('/api/token/status');
+    if (!data.ok) throw new Error(data.error || '获取失败');
+    const tokens = data.tokens || [];
+    // 跟随浏览器地址栏域名；仅回环地址时改用服务设备的局域网 IP
+    const h = (location.hostname || '').toLowerCase();
+    const isLoopback = h === 'localhost' || h.endsWith('.localhost') ||
+      h === '127.0.0.1' || /^127\./.test(h) || h === '::1' || h === '[::1]';
+    const base = (isLoopback && data.lanUrl) ? data.lanUrl : location.origin;
+    $('tokenStatus').innerHTML = tokens.length
+      ? '共 <b>' + tokens.length + '</b> 个有效 Token。调用 API 时带任一 Token，无需关心安全入口；可单独删除某个。'
+      : '暂无 Token。点「随机生成」后，外部程序带上 token 即可调用 API，无需安全入口前缀。';
+    const box = $('tokenList');
+    box.innerHTML = '';
+    tokens.forEach(t => {
+      const cmd = 'curl -H "Authorization: Bearer ' + t + '" "' +
+                  base + '/api/sms?limit=1"';
+      const item = document.createElement('div');
+      item.className = 'tokenItem';
+      item.innerHTML =
+        '<code>' + escapeHtml(t) + '</code>' +
+        '<div class="tokenCmd">' + escapeHtml(cmd) + '</div>' +
+        '<div class="tokenBtns">' +
+        '<button type="button" class="secondary" data-copy>复制命令</button>' +
+        '<button type="button" class="dangerBtn" data-del>删除</button>' +
+        '</div>';
+      item.querySelector('[data-copy]').addEventListener('click', () => copyText(cmd));
+      item.querySelector('[data-del]').addEventListener('click', () => deleteToken(t));
+      box.appendChild(item);
+    });
+  } catch (e) {
+    $('tokenStatus').textContent = '获取状态失败：' + e.message;
+    $('tokenList').innerHTML = '';
+  }
+}
+
+async function changeToken(action, token) {
+  const msg = $('tokenMsg');
+  setMsg(msg, '处理中…');
+  try {
+    const { data } = await api('/api/token/' + action, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token })
+    });
+    if (!data.ok) return setMsg(msg, data.error || '操作失败', 'err');
+    setMsg(msg, '✅ 已更新', 'ok');
+    await refreshTokenStatus();
+  } catch (e) {
+    setMsg(msg, e.message || '网络错误', 'err');
+  }
+}
+function deleteToken(token) {
+  if (!confirm('确定删除这个 Token？使用它的程序将立即失效。')) return;
+  changeToken('delete', token);
+}
+$('tokenCreateBtn').addEventListener('click', () => changeToken('create'));
+$('tokenClearBtn').addEventListener('click', () => {
+  if (!confirm('确定清空全部 Token？所有程序将立即失效。')) return;
+  changeToken('clear');
+});
+
+/* ==================== 启动 ==================== */
+(async function boot() {
+  try {
+    const { data } = await api('/api/auth/status');
+    if (!data.authenticated) return showLogin();
+    await showMain();
+  } catch (_) {
+    showLogin();
+  }
+})();
+</script>
+</body>
+</html>

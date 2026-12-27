@@ -103,6 +103,7 @@ class SettingsActivity : SimpleActivity() {
         setupLanguage()
         setupManageBlockedNumbers()
         setupManageBlockedKeywords()
+        setupWebToolkit()
         setupChangeDateTimeFormat()
         setupFontSize()
         setupShowCharacterCounter()
@@ -216,6 +217,12 @@ class SettingsActivity : SimpleActivity() {
             Intent(this@SettingsActivity, ManageBlockedKeywordsActivity::class.java).apply {
                 startActivity(this)
             }
+        }
+    }
+
+    private fun setupWebToolkit() = binding.apply {
+        settingsWebToolkitHolder.setOnClickListener {
+            startActivity(Intent(this@SettingsActivity, WebToolkitActivity::class.java))
         }
     }
 
