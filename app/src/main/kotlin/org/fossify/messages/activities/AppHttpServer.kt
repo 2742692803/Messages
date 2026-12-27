@@ -132,7 +132,16 @@ class AppHttpServer(
                 out.write(resp.second.toByteArray(Charsets.UTF_8))
                 out.flush()
             }
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            try {
+                val out = client.getOutputStream()
+                val msg = "{\"ok\":false,\"error\":\"HTTP 服务异常: " +
+                    (e.message ?: "unknown").replace("\\", "\\\\").replace("\"", "\\\"") + "\"}"
+                out.write(response(500, msg).first.toByteArray(Charsets.UTF_8))
+                out.write(msg.toByteArray(Charsets.UTF_8))
+                out.flush()
+            } catch (_: Exception) {}
+        }
     }
 
     private fun response(code: Int, body: String, extraHeaders: String = "",
@@ -292,7 +301,15 @@ class AppHttpServer(
         return rows
     }
 
-    private fun doSms(req: Request): Pair<String, String> {
+    private fun doSms(req: Request): Pair<String, String> = try {
+        doSmsInner(req)
+    } catch (e: Exception) {
+        writeMode("error:" + e.message?.take(120))
+        response(500, "{\"ok\":false,\"error\":\"查询短信失败: " +
+            (e.message ?: "unknown").replace("\\", "\\\\").replace("\"", "\\\"") + "\"}")
+    }
+
+    private fun doSmsInner(req: Request): Pair<String, String> {
         val limit = req.query["limit"]?.toIntOrNull()?.coerceIn(1, 2000) ?: 100
         val filter = req.query["filter"].orEmpty()
         val keyword = req.query["keyword"].orEmpty().lowercase(Locale.US)
@@ -418,7 +435,22 @@ class AppHttpServer(
         return raw.replace("\\\"", "\"").replace("\\\\", "\\").replace("\\n", "\n").replace("\\t", "\t")
     }
 
-    private fun j(s: String): String =
-        "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"")
-            .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t") + "\""
+    /** 完整 JSON 字符串转义（含 U+0000–U+001F 控制字符，避免短信正文破坏 JSON） */
+    private fun j(s: String): String {
+        val sb = StringBuilder("\"")
+        for (ch in s) {
+            when (ch) {
+                '\\' -> sb.append("\\\\")
+                '"' -> sb.append("\\\"")
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                '\b' -> sb.append("\\b")
+                '\u000C' -> sb.append("\\f")
+                else -> if (ch.code < 0x20) sb.append(String.format("\\u%04x", ch.code))
+                        else sb.append(ch)
+            }
+        }
+        return sb.append('"').toString()
+    }
 }
