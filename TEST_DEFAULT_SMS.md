@@ -8,6 +8,20 @@
 
 ## 实现
 
+### 免 root 运行与模式切换
+
+控制页新增 **「🔄 运行模式（root / 免 root）」** 按钮，可切换三种模式（保存到本机）：
+
+| 模式 | 行为 |
+|------|------|
+| 自动（默认） | 有 root 授权用 root 守护进程，否则以 App 自身 UID 启动免 root 测试服务 |
+| 强制 root | 使用 `/data/adb/sms-webtoolkit` 与 root 守护进程（需 root 授权） |
+| 强制免 root | 不依赖 root：直接以 App UID 执行 `sh <私有目录>/bin/start.sh`，用 `nc -L` 监听端口，数据目录为 App 私有 `filesDir/sms-webtoolkit-data` |
+
+免 root 模式下 `core.sh` 检测到 `id -u != 0`，直接以当前 App 身份执行 `content query --uri content://sms`，即**普通应用权限查询**，写 `query_mode=app`。切换模式时会先按旧模式停掉服务，再部署启动新模式，避免端口冲突。
+
+### 默认短信 App 普通权限查询（root 模式）
+
 1. 部署时 `WebToolkitActivity` 把应用身份写入 `/data/adb/sms-webtoolkit/app_identity.conf`：
    ```
    APP_PKG=org.fossify.messages

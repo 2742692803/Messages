@@ -49,6 +49,7 @@ class WebToolkitActivity : SimpleActivity() {
     private lateinit var prefs: android.content.SharedPreferences
 
     private var rootOk = false
+    private var preferMode = "auto"   // auto / root / app
     private var port = 8080
     private var bindAll = true
 
@@ -57,6 +58,7 @@ class WebToolkitActivity : SimpleActivity() {
         prefs = getSharedPreferences("web_toolkit_settings", Context.MODE_PRIVATE)
         port = loadPort()
         bindAll = prefs.getBoolean("bind_all", true)
+        preferMode = prefs.getString("run_mode", "auto").orEmpty()
         buildUi()
         startInit()
     }
@@ -120,6 +122,14 @@ class WebToolkitActivity : SimpleActivity() {
         row2.addView(makeBtn("日志") { showLog() }, btnParam())
         card.addView(row2)
 
+        val row3 = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        row3.addView(makeBtn("🔄 运行模式（root / 免 root）") { showModeDialog() }, btnParam())
+        card.addView(row3)
+
         content.addView(card, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
@@ -178,7 +188,7 @@ class WebToolkitActivity : SimpleActivity() {
     private fun refreshStatus() {
         Thread({
             val running = isPortOpen()
-            val mode = execRoot("cat $DATA_DIR/query_mode 2>/dev/null").out.trim()
+            val mode = runCmd("cat ${dataDir()}/query_mode 2>/dev/null").out.trim()
             val isDefault = android.provider.Settings.Secure.getString(
                 contentResolver, "sms_default_application") == packageName
             ui.post {
@@ -186,16 +196,22 @@ class WebToolkitActivity : SimpleActivity() {
                 statusView.text = when {
                     ok && running -> "✅ root 已授权 · 服务运行中"
                     ok -> "✅ root 已授权 · 服务未启动"
-                    else -> "⚠️ 未获得 root 权限 · 可先点「⚙ 配置」"
+                    running -> "✅ 普通应用权限 · 测试服务运行中"
+                    else -> "⚠️ 服务未启动 · 点「启动/重启」"
                 }
-                statusView.setTextColor(if (ok) getProperPrimaryColor() else getProperTextColor())
+                statusView.setTextColor(if (running) getProperPrimaryColor() else getProperTextColor())
                 val entry = prefs.getString("entry", "").orEmpty()
                 infoView.text = "访问地址：" + (if (running) webUrl() else "（服务未运行）") +
                     "\n监听范围：" + (if (bindAll) "所有网卡 0.0.0.0:$port" else "仅本机 127.0.0.1:$port") +
                     "\n安全入口：" + (if (entry.isEmpty()) "关闭" else "/$entry（仅未登录时需要）") +
+                    "\n运行模式：" + when (preferMode) {
+                        "root" -> "强制 root"
+                        "app" -> "强制免 root（App UID）"
+                        else -> "自动（当前：" + (if (useRoot()) "root" else "免 root") + "）"
+                    } +
                     "\n默认短信 App：" + (if (isDefault) "是" else "否") +
                     "\n短信查询模式：" + when (mode) {
-                        "app" -> "普通应用权限（su <UID>）"
+                        "app" -> if (ok) "普通应用权限（su <UID>）" else "普通应用权限（App UID）"
                         "root" -> "root"
                         else -> "未查询"
                     }
@@ -225,11 +241,8 @@ class WebToolkitActivity : SimpleActivity() {
         Thread({
             val r = execRoot("id -u")
             rootOk = (r.code == 0 && r.out.trim() == "0")
-            if (!rootOk) {
-                refreshStatus()
-                return@Thread
-            }
-            setStatus("✅ root 已授权，正在部署服务…")
+            setStatus(if (rootOk) "✅ root 已授权，正在部署服务…"
+                      else "ℹ️ 未获得 root，以普通应用权限启动测试服务…")
             if (deployAndStart()) refreshStatus()
         }, "sms-init").start()
     }
@@ -237,13 +250,19 @@ class WebToolkitActivity : SimpleActivity() {
     private fun deployAndStart(): Boolean {
         copyPayload()
         val payload = File(filesDir, "payload").absolutePath
-        val deploy = "mkdir -p $DATA_DIR && " +
-            "cp -r ${shellQuote(payload)}/. $DATA_DIR/ && " +
-            "chmod 755 $DATA_DIR/bin/*.sh && " +
-            "printf '%s' " + shellQuote("APP_PKG=$packageName\nAPP_UID=${android.os.Process.myUid()}\n") +
-            " > $DATA_DIR/app_identity.conf && chmod 600 $DATA_DIR/app_identity.conf && " +
-            "sh $STOP_SH >/dev/null 2>&1; sh $START_SH"
-        val dep = execRoot(deploy)
+        val deploy = if (useRoot()) {
+            "mkdir -p $DATA_DIR && " +
+                "cp -r ${shellQuote(payload)}/. $DATA_DIR/ && " +
+                "chmod 755 $DATA_DIR/bin/*.sh && " +
+                "printf '%s' " + shellQuote("APP_PKG=$packageName\nAPP_UID=${android.os.Process.myUid()}\n") +
+                " > $DATA_DIR/app_identity.conf && chmod 600 $DATA_DIR/app_identity.conf && " +
+                "sh $STOP_SH >/dev/null 2>&1; sh $START_SH"
+        } else {
+            // 测试分支：不依赖 root，直接以 App 自身 UID 运行脚本监听端口
+            "sh ${shellQuote(payload)}/bin/stop.sh >/dev/null 2>&1; " +
+                "sh ${shellQuote(payload)}/bin/start.sh"
+        }
+        val dep = runCmd(deploy)
         if (dep.code != 0 && !dep.out.contains("已启动")) {
             setStatus("❌ 部署失败: ${firstLine(dep.out)}")
             return false
@@ -258,7 +277,6 @@ class WebToolkitActivity : SimpleActivity() {
 
     private fun copyPayload() {
         val outDir = File(filesDir, "payload")
-        if (outDir.exists()) outDir.deleteRecursively()
         outDir.mkdirs()
         copyAssetDir("sms-webtoolkit", outDir)
     }
@@ -359,34 +377,34 @@ class WebToolkitActivity : SimpleActivity() {
             .apply()
         refreshStatus()
 
-        if (!rootOk) {
-            toast("已保存到本机，获得 root 并启动服务后生效")
-            return
-        }
-
         Thread({
+            val d = dataDir()
             val cmd = StringBuilder()
-                .append("mkdir -p $DATA_DIR && ")
+                .append("mkdir -p $d && ")
                 .append("printf '%s' ").append(shellQuote("PORT=$port\nBIND_ALL=${if (bindAllVal) 1 else 0}\n"))
-                .append(" > $CONFIG_FILE && ")
-                .append("chmod 600 $CONFIG_FILE")
+                .append(" > $d/config.conf && ")
+                .append("chmod 600 $d/config.conf")
 
             if (newPwd.isNotEmpty()) {
                 val salt = readAuthSalt().ifEmpty { randomHex(8) }
                 cmd.append(" && printf '%s' ")
                     .append(shellQuote("AUTH_SALT=$salt\nAUTH_HASH=${sha256Hex(salt + newPwd)}\nAUTH_DEFAULT=0\n"))
-                    .append(" > $AUTH_FILE && chmod 600 $AUTH_FILE")
+                    .append(" > $d/auth.conf && chmod 600 $d/auth.conf")
             }
-            if (autostart) {
-                cmd.append(" && mkdir -p /data/adb/service.d && printf '%s' ")
-                    .append(shellQuote("#!/system/bin/sh\nsh $START_SH\n"))
-                    .append(" > $AUTOSTART_SH && chmod 755 $AUTOSTART_SH")
-            } else {
-                cmd.append(" && rm -f $AUTOSTART_SH")
+            if (useRoot()) {
+                if (autostart) {
+                    cmd.append(" && mkdir -p /data/adb/service.d && printf '%s' ")
+                        .append(shellQuote("#!/system/bin/sh\nsh $START_SH\n"))
+                        .append(" > $AUTOSTART_SH && chmod 755 $AUTOSTART_SH")
+                } else {
+                    cmd.append(" && rm -f $AUTOSTART_SH")
+                }
             }
-            cmd.append(" && sh $STOP_SH >/dev/null 2>&1; sh $START_SH")
+            val payload = File(filesDir, "payload").absolutePath
+            cmd.append(" && sh ").append(shellQuote("$payload/bin/stop.sh"))
+                .append(" >/dev/null 2>&1; sh ").append(shellQuote("$payload/bin/start.sh"))
 
-            val r = execRoot(cmd.toString())
+            val r = runCmd(cmd.toString())
             if (r.code != 0 && !r.out.contains("已启动")) {
                 setStatus("❌ 配置写入失败: ${firstLine(r.out)}")
                 return@Thread
@@ -401,7 +419,7 @@ class WebToolkitActivity : SimpleActivity() {
     }
 
     private fun readAuthSalt(): String {
-        val r = execRoot("cat $AUTH_FILE 2>/dev/null")
+        val r = runCmd("cat ${dataDir()}/auth.conf 2>/dev/null")
         return r.out.lineSequence().firstOrNull { it.startsWith("AUTH_SALT=") }
             ?.removePrefix("AUTH_SALT=")?.trim().orEmpty()
     }
@@ -423,6 +441,36 @@ class WebToolkitActivity : SimpleActivity() {
         val alphabet = "abcdefghijkmnopqrstuvwxyz23456789"
         val rnd = SecureRandom()
         return (1..10).map { alphabet[rnd.nextInt(alphabet.length)] }.joinToString("")
+    }
+
+    /* ==================== 运行模式切换（测试分支） ==================== */
+
+    private fun showModeDialog() {
+        val modes = arrayOf("自动（有 root 用 root，否则免 root）", "强制 root（需授权）", "强制免 root（App UID，普通权限）")
+        val values = arrayOf("auto", "root", "app")
+        val checked = values.indexOf(preferMode).takeIf { it >= 0 } ?: 0
+        AlertDialog.Builder(this)
+            .setTitle("🔄 运行模式")
+            .setSingleChoiceItems(modes, checked) { dialog, which ->
+                val next = values[which]
+                dialog.dismiss()
+                if (next == "root" && !rootOk) {
+                    toast("未获得 root 授权，无法使用强制 root 模式")
+                    return@setSingleChoiceItems
+                }
+                if (next == preferMode) return@setSingleChoiceItems
+                Thread({
+                    // 先按旧模式停掉当前服务，再切换模式并部署启动，避免端口冲突
+                    val payload = File(filesDir, "payload").absolutePath
+                    runCmd("sh ${shellQuote("$payload/bin/stop.sh")} >/dev/null 2>&1")
+                    preferMode = next
+                    prefs.edit().putString("run_mode", next).apply()
+                    setStatus("⏳ 切换运行模式…")
+                    if (deployAndStart()) refreshStatus()
+                }, "sms-mode").start()
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     /* ==================== 安全入口管理 ==================== */
@@ -485,16 +533,15 @@ class WebToolkitActivity : SimpleActivity() {
         }
         prefs.edit().putString("entry", entryVal).apply()
         refreshStatus()
-        if (!rootOk) {
-            toast("已保存到本机，获得 root 并启动服务后生效")
-            return
-        }
         Thread({
-            val cmd = "mkdir -p $DATA_DIR && " +
-                "printf '%s' ${shellQuote(entryVal)} > $ENTRY_FILE && " +
-                "chmod 600 $ENTRY_FILE && " +
-                "sh $STOP_SH >/dev/null 2>&1; sh $START_SH"
-            val r = execRoot(cmd)
+            val d = dataDir()
+            val payload = File(filesDir, "payload").absolutePath
+            val cmd = "mkdir -p $d && " +
+                "printf '%s' ${shellQuote(entryVal)} > $d/.entry && " +
+                "chmod 600 $d/.entry && " +
+                "sh ${shellQuote("$payload/bin/stop.sh")} >/dev/null 2>&1; " +
+                "sh ${shellQuote("$payload/bin/start.sh")}"
+            val r = runCmd(cmd)
             if (r.code != 0 && !r.out.contains("已启动")) {
                 setStatus("❌ 安全入口更新失败: ${firstLine(r.out)}")
                 return@Thread
@@ -540,7 +587,7 @@ class WebToolkitActivity : SimpleActivity() {
                 rootOk = (r.code == 0 && r.out.trim() == "0")
                 if (!rootOk) {
                     refreshStatus()
-                    toast("未获得 root，无法启动守护进程")
+                    toast("未获得 root，将以普通应用权限启动测试服务")
                     return@Thread
                 }
             }
@@ -553,13 +600,13 @@ class WebToolkitActivity : SimpleActivity() {
     }
 
     private fun stopService() {
-        if (!rootOk) { toast("守护进程未运行"); return }
         setStatus("⏳ 停止服务…")
-        runAsync("sh $STOP_SH", "⏹ 服务已停止") { refreshStatus() }
+        val payload = File(filesDir, "payload").absolutePath
+        runAsync("sh ${shellQuote("$payload/bin/stop.sh")}", "⏹ 服务已停止") { refreshStatus() }
     }
 
     private fun showLog() {
-        runAsync("tail -n 60 $LOG_FILE 2>/dev/null || echo '(暂无日志)'", null) {
+        runAsync("tail -n 60 ${dataDir()}/server.log 2>/dev/null || echo '(暂无日志)'", null) {
             val log = lastResult
             ui.post {
                 val sv = ScrollView(this)
@@ -583,7 +630,7 @@ class WebToolkitActivity : SimpleActivity() {
 
     private fun runAsync(cmd: String, okMsg: String?, done: (() -> Unit)?) {
         Thread({
-            val r = execRoot(cmd)
+            val r = runCmd(cmd)
             lastResult = r.out
             if (okMsg != null) setStatus(if (r.code == 0) okMsg else "❌ 执行失败: ${firstLine(r.out)}")
             done?.invoke()
@@ -594,10 +641,25 @@ class WebToolkitActivity : SimpleActivity() {
 
     private class RootResult(val code: Int, val out: String)
 
-    private fun execRoot(command: String): RootResult {
+    private fun execRoot(command: String) = execShell(command, true)
+    private fun execApp(command: String) = execShell(command, false)
+    private fun useRoot(): Boolean = when (preferMode) {
+        "root" -> rootOk
+        "app" -> false
+        else -> rootOk
+    }
+
+    private fun runCmd(command: String) = execShell(command, useRoot())
+
+    private fun dataDir(): String =
+        if (useRoot()) DATA_DIR else "${filesDir.absolutePath}/sms-webtoolkit-data"
+
+    private fun execShell(command: String, asRoot: Boolean): RootResult {
         var p: Process? = null
         return try {
-            val pb = ProcessBuilder("su", "-c", command)
+            val pb = if (asRoot) ProcessBuilder("su", "-c", command)
+                     else ProcessBuilder("sh", "-c", command)
+            pb.environment()["SMS_WEBTOOLKIT_DATA_DIR"] = dataDir()
             pb.redirectErrorStream(true)
             val process = pb.start()
             p = process

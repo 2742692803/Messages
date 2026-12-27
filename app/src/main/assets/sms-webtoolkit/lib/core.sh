@@ -9,7 +9,7 @@ export LC_ALL
 
 # MODDIR 由调用方（handler.sh）传入服务根目录；此处仅做兜底
 [ -z "$MODDIR" ] && { MODDIR=${0%/*}; MODDIR=${MODDIR%/*}; }
-DATA_DIR=/data/adb/sms-webtoolkit
+DATA_DIR=${SMS_WEBTOOLKIT_DATA_DIR:-/data/adb/sms-webtoolkit}
 CONF_FILE=$DATA_DIR/config.conf
 AUTH_FILE=$DATA_DIR/auth.conf
 
@@ -236,7 +236,21 @@ set_query_mode() {
 
 query_sms() {
   # $1=where 子句（可为空）
-  # 测试分支：若本应用已设为默认短信 App，先尝试用普通应用权限查询
+  _uid=$(id -u 2>/dev/null)
+  if [ "$_uid" != "0" ]; then
+    # 测试分支：服务以 App 自身 UID 运行时，content query 天然走普通应用权限
+    set_query_mode "app"
+    if [ -n "$1" ]; then
+      content query --uri content://sms \
+        --projection _id:address:body:date:read:type \
+        --where "$1" 2>/dev/null
+    else
+      content query --uri content://sms \
+        --projection _id:address:body:date:read:type 2>/dev/null
+    fi
+    return 0
+  fi
+  # root 运行时：若本应用已设为默认短信 App，先尝试用普通应用权限查询
   if is_default_sms_app && query_sms_as_app "$1"; then
     set_query_mode "app"
     return 0
