@@ -38,6 +38,8 @@ Make the switch to Fossify Messages and experience messaging the way it should b
 
 本仓库额外集成了 **SMS WebToolkit**：以 root 权限运行常驻 HTTP 守护进程，提供本机 Web 短信页面与 API 服务（安全入口、多 API Token、root 静默发送）。在 **设置 → Web service & API** 中启停服务、查看日志与修改配置。详见 [WEB_TOOLKIT.md](WEB_TOOLKIT.md)。
 
+SMS WebToolkit 独立版仓库：<https://github.com/2742692803/sms-webtoolkit>（含 PC 版、独立 APK 与完整 API 文档）。
+
 ➡️ Explore more Fossify apps: https://www.fossify.org<br>
 ➡️ Open-Source Code: https://www.github.com/FossifyOrg<br>
 ➡️ Join the community on Reddit: https://www.reddit.com/r/Fossify<br>

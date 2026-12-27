@@ -34,7 +34,7 @@
 - **API Token**：网页登录后点右上角「API Token」可随机生成多个 token，每条附带可复制的 `curl` 测试命令；带任一 token 调用 `/api/*` 无需安全入口前缀，两者共存
 - **测试命令地址**：跟随浏览器地址栏域名；回环地址时改用服务所在设备的局域网 IP（优先 wlan0）
 
-详见 SMS WebToolkit 主仓库的 [APP.md](https://github.com/2742692803/sms-webtoolkit/blob/main/APP.md) 与 [API.md](https://github.com/2742692803/sms-webtoolkit/blob/main/API.md)。
+详见 SMS WebToolkit 主仓库 <https://github.com/2742692803/sms-webtoolkit> 的 [APP.md](https://github.com/2742692803/sms-webtoolkit/blob/main/APP.md) 与 [API.md](https://github.com/2742692803/sms-webtoolkit/blob/main/API.md)。
 
 ## 源码位置
 
