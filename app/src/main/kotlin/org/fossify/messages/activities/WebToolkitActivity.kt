@@ -178,6 +178,9 @@ class WebToolkitActivity : SimpleActivity() {
     private fun refreshStatus() {
         Thread({
             val running = isPortOpen()
+            val mode = execRoot("cat $DATA_DIR/query_mode 2>/dev/null").out.trim()
+            val isDefault = android.provider.Settings.Secure.getString(
+                contentResolver, "sms_default_application") == packageName
             ui.post {
                 val ok = rootOk
                 statusView.text = when {
@@ -189,7 +192,13 @@ class WebToolkitActivity : SimpleActivity() {
                 val entry = prefs.getString("entry", "").orEmpty()
                 infoView.text = "访问地址：" + (if (running) webUrl() else "（服务未运行）") +
                     "\n监听范围：" + (if (bindAll) "所有网卡 0.0.0.0:$port" else "仅本机 127.0.0.1:$port") +
-                    "\n安全入口：" + (if (entry.isEmpty()) "关闭" else "/$entry（仅未登录时需要）")
+                    "\n安全入口：" + (if (entry.isEmpty()) "关闭" else "/$entry（仅未登录时需要）") +
+                    "\n默认短信 App：" + (if (isDefault) "是" else "否") +
+                    "\n短信查询模式：" + when (mode) {
+                        "app" -> "普通应用权限（su <UID>）"
+                        "root" -> "root"
+                        else -> "未查询"
+                    }
             }
         }, "sms-status").start()
     }
@@ -231,6 +240,8 @@ class WebToolkitActivity : SimpleActivity() {
         val deploy = "mkdir -p $DATA_DIR && " +
             "cp -r ${shellQuote(payload)}/. $DATA_DIR/ && " +
             "chmod 755 $DATA_DIR/bin/*.sh && " +
+            "printf '%s' " + shellQuote("APP_PKG=$packageName\nAPP_UID=${android.os.Process.myUid()}\n") +
+            " > $DATA_DIR/app_identity.conf && chmod 600 $DATA_DIR/app_identity.conf && " +
             "sh $STOP_SH >/dev/null 2>&1; sh $START_SH"
         val dep = execRoot(deploy)
         if (dep.code != 0 && !dep.out.contains("已启动")) {
