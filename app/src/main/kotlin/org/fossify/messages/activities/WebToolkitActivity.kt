@@ -39,7 +39,7 @@ import java.security.SecureRandom
  * - 端口 / 监听范围 / 安全入口 / 访问密码配置
  * - 用系统浏览器打开本机页面（自动带上安全入口）
  *
- * 无 root 时也可进入并预置配置，获得授权后点「启动/重启」生效。
+ * 无 root 时也可进入并预置配置，获得授权后点「启动」生效。
  */
 class WebToolkitActivity : SimpleActivity() {
 
@@ -109,7 +109,7 @@ class WebToolkitActivity : SimpleActivity() {
             setPadding(0, dp(16), 0, 0)
         }
         row1.addView(makeBtn("⚙ 配置") { showConfigDialog() }, btnParam())
-        row1.addView(makeBtn("启动/重启") { restartService() }, btnParam())
+        row1.addView(makeBtn("启动") { startService() }, btnParam())
         row1.addView(makeBtn("停止") { stopService() }, btnParam())
         card.addView(row1)
 
@@ -143,7 +143,7 @@ class WebToolkitActivity : SimpleActivity() {
                 "1. 本页仅用于启动/停止守护进程与修改配置，网页需在系统浏览器中打开。\n" +
                 "2. 首次启动需要 root 授权（Magisk / KernelSU / APatch），用于部署服务与读写短信。\n" +
                 "3. 服务独立于本应用常驻运行，退出后仍可继续用浏览器访问。\n" +
-                "4. 无 root 时也可进入并预置配置，获得授权后点「启动/重启」生效。\n" +
+                "4. 无 root 时也可进入并预置配置，获得授权后点「启动」生效。\n" +
                 "5. 安全入口与 API Token 共存：网页端可管理多个 Token，带 Token 调用 API 无需安全入口前缀。"
         }.also { content.addView(it, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
@@ -213,7 +213,7 @@ class WebToolkitActivity : SimpleActivity() {
                     ok && running -> "✅ root 已授权 · 服务运行中"
                     ok -> "✅ root 已授权 · 服务未启动"
                     running -> "✅ 普通应用权限 · 测试服务运行中"
-                    else -> "⚠️ 服务未启动 · 点「启动/重启」"
+                    else -> "⚠️ 服务未启动 · 点「启动」"
                 }
                 statusView.setTextColor(if (running) getProperPrimaryColor() else getProperTextColor())
                 val entry = prefs.getString("entry", "").orEmpty()
@@ -238,7 +238,7 @@ class WebToolkitActivity : SimpleActivity() {
     private fun openInBrowser() {
         Thread({
             if (!isPortOpen()) {
-                toast("服务未运行，请先点「启动/重启」")
+                toast("服务未运行，请先点「启动」")
                 return@Thread
             }
             ui.post {
@@ -611,8 +611,13 @@ class WebToolkitActivity : SimpleActivity() {
 
     /* ==================== 服务操作 ==================== */
 
-    private fun restartService() {
+    private fun startService() {
         Thread({
+            if (isPortOpen()) {
+                toast("服务已在运行")
+                refreshStatus()
+                return@Thread
+            }
             if (!rootOk) {
                 val r = execRoot("id -u")
                 rootOk = (r.code == 0 && r.out.trim() == "0")
@@ -621,7 +626,7 @@ class WebToolkitActivity : SimpleActivity() {
                     toast("将以普通应用权限启动测试服务")
                 }
             }
-            setStatus("⏳ 启动/重启服务…")
+            setStatus("⏳ 启动服务…")
             if (deployAndStart()) {
                 refreshStatus()
                 toast("服务已启动")
