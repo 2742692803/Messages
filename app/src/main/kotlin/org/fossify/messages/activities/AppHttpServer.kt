@@ -45,7 +45,10 @@ class AppHttpServer(
     fun start(): Boolean {
         return try {
             val host = if (bindAll) "0.0.0.0" else "127.0.0.1"
-            val ss = ServerSocket(port, 10, InetAddress.getByName(host))
+            val ss = ServerSocket().apply {
+                reuseAddress = true
+                bind(java.net.InetSocketAddress(host, port), 10)
+            }
             serverSocket = ss
             running = true
             loadTokens()

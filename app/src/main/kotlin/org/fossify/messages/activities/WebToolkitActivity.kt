@@ -186,8 +186,12 @@ class WebToolkitActivity : SimpleActivity() {
         8080
     }
 
-    /** 判断本应用是否为默认短信 App（Android 10+ 用 cmd role，兼容旧 secure setting） */
+    /** 判断本应用是否为默认短信 App（优先 RoleManager.isRoleHeld，兼容 cmd role / secure setting） */
     private fun isDefaultSmsApp(): Boolean {
+        try {
+            val rm = getSystemService(Context.ROLE_SERVICE) as? android.app.role.RoleManager
+            if (rm != null && rm.isRoleHeld(android.app.role.RoleManager.ROLE_SMS)) return true
+        } catch (_: Exception) {}
         return try {
             val out = execApp("cmd role get-role-holders android.app.role.SMS").out.trim()
             if (out.split(Regex("\\s+")).contains(packageName)) return true
@@ -613,9 +617,8 @@ class WebToolkitActivity : SimpleActivity() {
                 val r = execRoot("id -u")
                 rootOk = (r.code == 0 && r.out.trim() == "0")
                 if (!rootOk) {
-                    refreshStatus()
-                    toast("未获得 root，将以普通应用权限启动测试服务")
-                    return@Thread
+                    // 免 root 测试模式：继续以 AppHttpServer 启动服务
+                    toast("将以普通应用权限启动测试服务")
                 }
             }
             setStatus("⏳ 启动/重启服务…")
