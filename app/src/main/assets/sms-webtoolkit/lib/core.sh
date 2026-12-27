@@ -210,7 +210,7 @@ is_default_sms_app() {
   [ -n "$APP_PKG" ] || return 1
   _def=$(settings get secure sms_default_application 2>/dev/null | tr -d '\r\n')
   [ "$_def" = "$APP_PKG" ] && return 0
-  _roles=$(cmd role get-holders android.app.role.SMS 2>/dev/null | tr -d '\r\n')
+  _roles=$(cmd role get-role-holders android.app.role.SMS 2>/dev/null | tr -d '\r\n')
   case "$_roles" in *"$APP_PKG"*) return 0 ;; esac
   return 1
 }

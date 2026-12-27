@@ -50,6 +50,7 @@ class WebToolkitActivity : SimpleActivity() {
 
     private var rootOk = false
     private var preferMode = "auto"   // auto / root / app
+    private var appServer: AppHttpServer? = null
     private var port = 8080
     private var bindAll = true
 
@@ -185,12 +186,23 @@ class WebToolkitActivity : SimpleActivity() {
         8080
     }
 
+    /** 判断本应用是否为默认短信 App（Android 10+ 用 cmd role，兼容旧 secure setting） */
+    private fun isDefaultSmsApp(): Boolean {
+        return try {
+            val out = execApp("cmd role get-role-holders android.app.role.SMS").out.trim()
+            if (out.split(Regex("\\s+")).contains(packageName)) return true
+            android.provider.Settings.Secure.getString(
+                contentResolver, "sms_default_application") == packageName
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun refreshStatus() {
         Thread({
             val running = isPortOpen()
             val mode = runCmd("cat ${dataDir()}/query_mode 2>/dev/null").out.trim()
-            val isDefault = android.provider.Settings.Secure.getString(
-                contentResolver, "sms_default_application") == packageName
+            val isDefault = isDefaultSmsApp()
             ui.post {
                 val ok = rootOk
                 statusView.text = when {
@@ -213,7 +225,7 @@ class WebToolkitActivity : SimpleActivity() {
                     "\n短信查询模式：" + when (mode) {
                         "app" -> if (ok) "普通应用权限（su <UID>）" else "普通应用权限（App UID）"
                         "root" -> "root"
-                        else -> "未查询"
+                        else -> if (mode.isEmpty()) "未查询" else mode
                     }
             }
         }, "sms-status").start()
@@ -250,23 +262,25 @@ class WebToolkitActivity : SimpleActivity() {
     private fun deployAndStart(): Boolean {
         copyPayload()
         val payload = File(filesDir, "payload").absolutePath
-        val deploy = if (useRoot()) {
-            "mkdir -p $DATA_DIR && " +
+        val ok: Boolean
+        if (useRoot()) {
+            val deploy = "mkdir -p $DATA_DIR && " +
                 "cp -r ${shellQuote(payload)}/. $DATA_DIR/ && " +
                 "chmod 755 $DATA_DIR/bin/*.sh && " +
                 "printf '%s' " + shellQuote("APP_PKG=$packageName\nAPP_UID=${android.os.Process.myUid()}\n") +
                 " > $DATA_DIR/app_identity.conf && chmod 600 $DATA_DIR/app_identity.conf && " +
                 "sh $STOP_SH >/dev/null 2>&1; sh $START_SH"
+            val dep = runCmd(deploy)
+            ok = dep.code == 0 || dep.out.contains("已启动")
+            if (!ok) setStatus("❌ 部署失败: ${firstLine(dep.out)}")
         } else {
-            // 测试分支：不依赖 root，直接以 App 自身 UID 运行脚本监听端口
-            "sh ${shellQuote(payload)}/bin/stop.sh >/dev/null 2>&1; " +
-                "sh ${shellQuote(payload)}/bin/start.sh"
+            // 免 root 测试模式：用 App 内置 HTTP 服务 + ContentResolver 查询短信
+            appServer?.stop()
+            appServer = AppHttpServer(this, port, File(dataDir()), bindAll)
+            ok = appServer!!.start()
+            if (!ok) setStatus("❌ 无法监听 $port 端口")
         }
-        val dep = runCmd(deploy)
-        if (dep.code != 0 && !dep.out.contains("已启动")) {
-            setStatus("❌ 部署失败: ${firstLine(dep.out)}")
-            return false
-        }
+        if (!ok) return false
         setStatus("⏳ 等待服务启动…")
         if (!waitForPort(8000)) {
             setStatus("❌ 服务未监听 $port 端口，请查看日志")
@@ -400,14 +414,16 @@ class WebToolkitActivity : SimpleActivity() {
                     cmd.append(" && rm -f $AUTOSTART_SH")
                 }
             }
-            val payload = File(filesDir, "payload").absolutePath
-            cmd.append(" && sh ").append(shellQuote("$payload/bin/stop.sh"))
-                .append(" >/dev/null 2>&1; sh ").append(shellQuote("$payload/bin/start.sh"))
-
             val r = runCmd(cmd.toString())
-            if (r.code != 0 && !r.out.contains("已启动")) {
-                setStatus("❌ 配置写入失败: ${firstLine(r.out)}")
-                return@Thread
+            if (useRoot()) {
+                if (r.code != 0 && !r.out.contains("已启动")) {
+                    setStatus("❌ 配置写入失败: ${firstLine(r.out)}")
+                    return@Thread
+                }
+            } else {
+                appServer?.stop()
+                appServer = AppHttpServer(this@WebToolkitActivity, port, File(dataDir()), bindAll)
+                if (appServer?.start() != true) { setStatus("❌ 无法监听 $port 端口"); return@Thread }
             }
             if (!waitForPort(8000)) {
                 setStatus("❌ 服务未监听 $port 端口")
@@ -461,8 +477,7 @@ class WebToolkitActivity : SimpleActivity() {
                 if (next == preferMode) return@setSingleChoiceItems
                 Thread({
                     // 先按旧模式停掉当前服务，再切换模式并部署启动，避免端口冲突
-                    val payload = File(filesDir, "payload").absolutePath
-                    runCmd("sh ${shellQuote("$payload/bin/stop.sh")} >/dev/null 2>&1")
+                    stopCurrentService()
                     preferMode = next
                     prefs.edit().putString("run_mode", next).apply()
                     setStatus("⏳ 切换运行模式…")
@@ -535,16 +550,18 @@ class WebToolkitActivity : SimpleActivity() {
         refreshStatus()
         Thread({
             val d = dataDir()
-            val payload = File(filesDir, "payload").absolutePath
             val cmd = "mkdir -p $d && " +
                 "printf '%s' ${shellQuote(entryVal)} > $d/.entry && " +
-                "chmod 600 $d/.entry && " +
-                "sh ${shellQuote("$payload/bin/stop.sh")} >/dev/null 2>&1; " +
-                "sh ${shellQuote("$payload/bin/start.sh")}"
+                "chmod 600 $d/.entry"
             val r = runCmd(cmd)
-            if (r.code != 0 && !r.out.contains("已启动")) {
+            if (r.code != 0) {
                 setStatus("❌ 安全入口更新失败: ${firstLine(r.out)}")
                 return@Thread
+            }
+            if (!useRoot()) {
+                appServer?.stop()
+                appServer = AppHttpServer(this@WebToolkitActivity, port, File(dataDir()), bindAll)
+                if (appServer?.start() != true) { setStatus("❌ 无法监听 $port 端口"); return@Thread }
             }
             if (!waitForPort(8000)) {
                 setStatus("❌ 服务未监听 $port 端口")
@@ -578,6 +595,16 @@ class WebToolkitActivity : SimpleActivity() {
         return ""
     }
 
+    private fun stopCurrentService() {
+        if (useRoot()) {
+            val payload = File(filesDir, "payload").absolutePath
+            runCmd("sh ${shellQuote("$payload/bin/stop.sh")} >/dev/null 2>&1")
+        } else {
+            appServer?.stop()
+            appServer = null
+        }
+    }
+
     /* ==================== 服务操作 ==================== */
 
     private fun restartService() {
@@ -601,11 +628,21 @@ class WebToolkitActivity : SimpleActivity() {
 
     private fun stopService() {
         setStatus("⏳ 停止服务…")
-        val payload = File(filesDir, "payload").absolutePath
-        runAsync("sh ${shellQuote("$payload/bin/stop.sh")}", "⏹ 服务已停止") { refreshStatus() }
+        if (useRoot()) {
+            val payload = File(filesDir, "payload").absolutePath
+            runAsync("sh ${shellQuote("$payload/bin/stop.sh")}", "⏹ 服务已停止") { refreshStatus() }
+        } else {
+            appServer?.stop(); appServer = null
+            setStatus("⏹ 服务已停止")
+            refreshStatus()
+        }
     }
 
     private fun showLog() {
+        if (!useRoot()) {
+            toast("免 root 测试模式无 shell 日志；状态见上方显示")
+            return
+        }
         runAsync("tail -n 60 ${dataDir()}/server.log 2>/dev/null || echo '(暂无日志)'", null) {
             val log = lastResult
             ui.post {
